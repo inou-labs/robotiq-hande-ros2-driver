@@ -182,6 +182,15 @@ def test_a_stop_mid_motion_ends_the_goal_and_a_reconcile_waits_for_it(rig):
     assert result.outcome.kind == "stopped_part_way"
 
 
+@pytest.mark.parametrize("order", [(True, False), (False, True)])
+def test_a_confirmed_and_an_unconfirmed_stop_are_both_answered(rig, order):
+    """rclpy のロガーは、同じ行から重さを変えて呼ぶと ValueError を投げる。"""
+    n, _, _ = rig
+    for confirmed in order:
+        n.fingers.bus.lost_reads = 0 if confirmed else 5
+        assert stop(n).confirmed is confirmed
+
+
 def test_shutting_down_mid_motion_is_not_success_and_stops(rig):
     n, device, hooks = rig
     handle = accept(n, grip_goal("a"))
