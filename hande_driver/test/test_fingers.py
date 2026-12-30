@@ -63,6 +63,18 @@ def test_an_uninitialised_gripper_is_said_so_and_never_initialised_by_itself():
     assert rig.writes == []
 
 
+@pytest.mark.parametrize("initialised, kind", [(False, "uninitialised"), (True, "idle")])
+def test_the_silence_before_connecting_is_not_taken_for_motion(initialised, kind):
+    """黙っていた後の最初の読みにだけ通信断（9）が載る。実機では、これを「動いている」と読んで unknown になった。"""
+    rig = Rig(initialised=initialised)
+    first, second = (reg.parse_status(rig.device.read(reg.INPUT, reg.STATUS_COUNT)) for _ in range(2))
+    assert (first.fault, second.fault) == (0x09, 0)
+    rig.clock.pause(5000)
+    rig.connect()
+    assert rig.fingers.poll().kind == kind and rig.fingers.awaits_reconciliation() is None
+    assert rig.writes == []
+
+
 def test_after_a_power_loss_the_gripper_may_still_say_activated():
     """マニュアル §4.3.1「Power loss will set rACT」：gACT が 1 でも gSTA が 0 なら未初期化。"""
     rig = Rig(initialised=False)

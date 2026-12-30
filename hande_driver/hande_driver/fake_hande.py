@@ -12,7 +12,7 @@ import signal
 import socket
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Sequence
 
 from . import modbus
@@ -55,6 +55,7 @@ class FakeDevice:
         self.stuck_moving = False  # 停止を聞かない
         self.writes: list[tuple[int, tuple[int, ...]]] = []
         self._stepped = now_ms()
+        self._heard_at: float | None = None  # 最後に要求を受けた時刻
         self._stale: tuple[float, Status] | None = None
 
     def _step(self) -> None:
@@ -94,12 +95,19 @@ class FakeDevice:
         first = address - reg.INPUT
         if first < 0 or first + count > reg.STATUS_COUNT:
             return None
-        return reg.status_words(self.status())[first:first + count]
+        # 通信断（9）は、黙っていた後の最初の答えにだけ載る（実機、2026-12-30）。
+        quiet = self._heard_at is None or self.now_ms() - self._heard_at >= 1000.0
+        self._heard_at = self.now_ms()
+        status = self.status()
+        if quiet and status.fault == 0:
+            status = replace(status, fault=0x09)
+        return reg.status_words(status)[first:first + count]
 
     def write(self, address: int, values: Sequence[int]) -> bool:
         if address != reg.OUTPUT or not 1 <= len(values) <= 3:
             return False
         before = self.status()
+        self._heard_at = self.now_ms()
         self.writes.append((address, tuple(values)))
         action = values[0] >> 8
         act, go = bool(action & reg.ACTIVATE), bool(action & reg.GO_TO)
