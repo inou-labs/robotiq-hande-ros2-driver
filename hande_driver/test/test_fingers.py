@@ -386,6 +386,81 @@ def test_a_stop_right_after_the_activation_is_sent_even_if_the_status_is_still_r
     assert rig.writes[-1] == reg.CLEAR and rig.device.stage == reg.RESET
 
 
+def test_a_lost_activation_with_stale_answers_is_still_reset_by_the_stop():
+    rig = Rig(initialised=False).connect()
+    real = rig.device.write
+
+    def write(address, values):
+        before = rig.device.status()
+        answer = real(address, values)
+        if values == reg.ACTIVATION:
+            rig.bus.lost_writes = 1
+            rig.device._stale = (rig.clock.now + 5000, before)
+        return answer
+
+    rig.device.write = write
+    assert rig.fingers.initialise("quick").maybe_sent
+    rig.fingers.stop("why")
+    assert rig.writes[-1] == reg.CLEAR and rig.device.stage == reg.RESET
+
+
+def test_a_grip_stopped_on_an_object_is_not_dropped_by_initialising():
+    rig = Rig(object_at=120).connect()
+    rig.fingers.grip(50, 100)
+    rig.clock.pause(2000)  # 当たって止まったが、まだ読んでいない
+    assert rig.fingers.stop("why").kind == "stopped_part_way"
+    assert "drop" in refused(rig.fingers.initialise("quick"))
+    assert rig.fingers.release(50, 100) is ACCEPTED  # 開くのは人の指令：止めない
+    assert rig.run().kind == "open"
+    assert rig.fingers.initialise("quick") is ACCEPTED
+
+
+def test_a_power_loss_while_holding_needs_somebody_to_look_before_initialising():
+    rig = Rig(object_at=120).connect()
+    rig.fingers.grip(50, 50)
+    rig.run()
+    rig.device.power_cycle()
+    assert rig.fingers.poll().kind == "unknown"
+    assert rig.fingers.stop("why").kind == "uninitialised"
+    assert "drop" in refused(rig.fingers.initialise("quick")) and rig.fingers.awaits_reconciliation()
+    assert rig.fingers.reconcile(25.0, 0) is ACCEPTED
+    assert rig.fingers.poll().kind == "uninitialised"
+    assert rig.fingers.initialise("quick") is ACCEPTED
+
+
+def test_a_power_loss_of_open_fingers_needs_only_the_initialisation():
+    rig = Rig().connect()
+    rig.device.power_cycle()
+    rig.fingers.poll()
+    assert rig.fingers.stop("why").kind == "uninitialised"
+    assert rig.fingers.initialise("quick") is ACCEPTED
+    assert rig.run().kind == "idle" and rig.fingers.awaits_reconciliation() is None
+
+
+def test_a_fault_that_comes_back_is_a_new_fault():
+    rig = Rig().connect()
+    rig.device.fault = 0x0E
+    rig.fingers.poll()
+    rig.fingers.stop("why")
+    rig.device.fault = 0
+    assert rig.fingers.reconcile(50.0, 0) is ACCEPTED
+    rig.device.fault = 0x0E
+    assert rig.fingers.poll().kind == "unknown"
+
+
+def test_the_ends_can_be_measured_with_provisional_ends():
+    """README の「両端を測る」：0・255 と仮に書いたまま、初期化して開閉し、位置の読みを見る。"""
+    rig = Rig(replace(CONFIG, open_position_count=0, closed_position_count=255), open_count=13, position=13,
+              initialised=False).connect()
+    assert rig.fingers.initialise("quick") is ACCEPTED
+    rig.run()
+    assert "position reading 13/255" in rig.fingers.health()[1]
+    assert rig.fingers.grip(20, 20) is ACCEPTED
+    rig.run()
+    assert "position reading 230/255" in rig.fingers.health()[1]
+    assert rig.fingers.release(20, 20) is ACCEPTED
+
+
 def test_a_major_fault_is_cleared_only_by_initialising():
     rig = Rig().connect()
     rig.device.fault = 0x0E

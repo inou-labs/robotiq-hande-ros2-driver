@@ -68,10 +68,13 @@ ros2 launch hande_driver hande_driver.launch.py params_file:=/absolute/path/to/h
 ## 両端を測る
 
 `open_position_count`・`closed_position_count` は、開ききった・閉じきったときの位置の読み（0〜255）。0 と 255 とは
-限らない（マニュアルの実例は、開き終えて 13）。初めは仮に 0 と 255 を書いて起動し、何も挟まずに一番低い力で開閉する。
-端の幅を頼まれると、ドライバは 0・255 を指令する。読みが端の幅から `width_tolerance_mm` を超えて離れれば
-`stopped_part_way` になり、`why` に読んだ幅 w が出る。位置の読みは `255 - w / 50 * 255`（`closed_width_mm` が 0、
-`stroke_mm` が 50 のとき）。これを設定に書いて起動し直す。
+限らない（マニュアルの実例は、開き終えて 13）。初めは仮に 0 と 255 を書く。
+
+1. グリッパの電源を入れ直す（未初期化に戻る）。指の間に何も無いことを確かめて、ドライバを起動する。
+2. `~/initialise` を呼ぶ。終わったら `~/state` の `detail` の `position reading N/255` を読む：開いた端の値。
+3. `~/grip` を 20 N・20 mm/s で呼ぶ。終わった後の `position reading`：閉じた端の値。仮の値のままなので、結末が
+   `stopped_part_way` になってもよい。
+4. `~/release` で開き、2 の値に戻ることを見る。2 つの値を設定に書いて起動し直す。
 
 ## 開発
 

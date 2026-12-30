@@ -206,6 +206,10 @@ class HandeFingers:
         #: 止まっているのを見るまで残り、動かす指令も初期化も断る。
         self._held_at_start: str | None = None
         self._holding = False
+        #: 止めた指が開ききっていない：物に当たっていたかもしれず、止めたグリッパはそれを言えない。初期化だけを断る。
+        self._stopped_part_closed: str | None = None
+        #: 初期化の合図（rACT 0→1）を送った。終わりかリセットを見るまで残る（unknown になっても）：停止は rACT = 0 で送る。
+        self._activation_sent = False
         #: 停止を確かめた後も残っている故障（0 は無し）。初期化へ進めるように、同じ故障を二度は unknown にしない。
         self._known_fault = 0
         self._misses_trusted = 0
@@ -217,6 +221,8 @@ class HandeFingers:
         if not said.ok:
             return f"the gripper did not say what its fingers are doing: {said.reason}"
         self._status = reg.parse_status(said.value)
+        if not self._status.faulted:
+            self._known_fault = 0  # 消えた故障がまた出たら、新しい故障
         return self._status
 
     def _read_trusted(self) -> Status | str:
@@ -295,12 +301,15 @@ class HandeFingers:
         self._expected = (seen.going, seen.echo)
         self.outcome = None
 
+    def _wide_open(self, width_mm: float) -> bool:
+        return width_mm >= self.config.open_width_mm - self.config.width_tolerance_mm
+
     def _maybe_holding(self, seen: Status) -> str | None:
         if seen.going and seen.contact in (reg.CONTACT_CLOSING, reg.CONTACT_OPENING):
             return "the gripper said its fingers were against something when this driver connected"
         # 開ききっていなければ、物を持っていないとは言えない：止めた指はそれを言えず、閉じきった指は薄い物を挟んでいる
         # かもしれず、前のドライバの指令の終わりを誰も見ていないかもしれない（指令の記録はプロセスと一緒に消える）。
-        if self.config.width_at(seen.position) < self.config.open_width_mm - self.config.width_tolerance_mm:
+        if not self._wide_open(self.config.width_at(seen.position)):
             return "the fingers were not fully open when this driver connected, and may be holding something"
         return None
 
@@ -308,7 +317,8 @@ class HandeFingers:
         self.command = None
         self.stop_owed = False
         self._holding = False
-        self._held_at_start = None
+        self._activation_sent = False
+        # _held_at_start は残す：電源が切れても、ブレーキが物を持ち続けている。
         self.position = Position(False, because="the gripper is not initialised")
         self.outcome = GripState("uninitialised", self.position, UNINITIALISED)
 
@@ -410,6 +420,9 @@ class HandeFingers:
         if self._held_at_start:
             return Refusal(f"{self._held_at_start}; initialising would drop it. Look at the fingers and reconcile "
                            "what you see first.")
+        if self._stopped_part_closed:
+            return Refusal(f"{self._stopped_part_closed}; initialising would drop it. Release it, or look at the "
+                           "fingers and reconcile what you see first.")
         seen = self._at_rest()
         if isinstance(seen, str):
             self._lose(seen)
@@ -430,6 +443,7 @@ class HandeFingers:
         if why:
             self._lose(why)
             return Refusal(why, maybe_sent=True)
+        self._activation_sent = True
         sent = self.bus.write(reg.OUTPUT, reg.ACTIVATION, self._send_gate())
         if sent.held_back:
             self._say_uninitialised()
@@ -566,6 +580,7 @@ class HandeFingers:
         else:
             kind: Kind = ("closed_on_nothing" if near(self.config.closed_width_mm)
                           else "open" if near(self.config.open_width_mm) else "arrived")
+            self._stopped_part_closed = None
             self.outcome = GripState(kind, self.position)
             return
         self.outcome = GripState("stopped_part_way", self.position, why)
@@ -598,6 +613,8 @@ class HandeFingers:
         self.stop_owed = False
         self._awaiting = None
         self._held_at_start = None
+        self._stopped_part_closed = None
+        self._activation_sent = False
         self._known_fault = 0
         self._settle_as_read(rested)
 
@@ -605,18 +622,22 @@ class HandeFingers:
 
     def _lose(self, because: str) -> GripState:
         """指は unknown で、停止を負う。理由が何であれ。"""
+        # 指令の途中でなく、開ききっていると分かっていた指だけは、物を持っていないと言える。
+        empty = (not self.stop_owed and self.command is None and not self._holding and self.position.known
+                 and self._wide_open(self.position.width_mm))
+        if not empty:
+            self._held_at_start = self._held_at_start or "the fingers were unknown and may be holding something"
         self.stop_owed = True
         self._awaiting = because
         self.command = None
         self._holding = False
-        self._held_at_start = self._held_at_start or "the fingers were unknown and may be holding something"
         self.position = Position(False, because=because)
         self.outcome = GripState("unknown", self.position, because)
         return self.outcome
 
     def stop(self, why: str) -> GripState:
         """確かめた停止。止まったのを見たときだけ、unknown でないものを返す。"""
-        initialising = self.command is not None and self.command.kind == "initialising"
+        initialising = self._activation_sent
         if self.command is None and not self.stop_owed:
             # 止める物が無いはず：静止を2回の読みで見る。合わなければ、このまま下で止める。
             seen = self._at_rest()
@@ -662,8 +683,12 @@ class HandeFingers:
         self.stop_owed = False
         self._holding = False
         self._settle_as_read(rested)
-        if self.config.width_at(rested.position) >= self.config.open_width_mm - self.config.width_tolerance_mm:
-            self._held_at_start = None
+        if self._wide_open(self.position.width_mm):
+            self._held_at_start = self._stopped_part_closed = None
+        elif awaiting is not None:
+            self._held_at_start = self._held_at_start or "the fingers were unknown and may be holding something"
+        else:
+            self._stopped_part_closed = "the fingers were stopped part closed and may be holding something"
         self._awaiting = awaiting
         self._known_fault = rested.fault if rested.faulted else 0
         if rested.faulted:
@@ -713,7 +738,12 @@ class HandeFingers:
         if problem:
             return Refusal(problem)
         if self.outcome is not None and self.outcome.kind == "uninitialised":
-            return Refusal(UNINITIALISED)
+            if self._awaits() is None:
+                return Refusal(UNINITIALISED)
+            # 人が見たことだけを受け取り、初期化へ進める。リセットの中の位置の読みは当てにならないので比べない。
+            # 状態は未初期化のまま。
+            self._awaiting = self._held_at_start = self._stopped_part_closed = None
+            return ACCEPTED
         seen = self._at_rest()
         why = seen if isinstance(seen, str) else self._not_ours(seen)
         if why:
@@ -725,12 +755,12 @@ class HandeFingers:
             return Refusal(f"the gripper reads {reads:.1f}mm and you said {width_mm}mm. Look again.")
         if seen.faulted:
             # 人が指を見たことだけを受け取る：初期化へ進める。故障が残る間、指令は断ったまま。
-            self._held_at_start = None
+            self._held_at_start = self._stopped_part_closed = None
             return Refusal(f"the gripper still reports {reg.describe_fault(seen.fault)}. What you saw was noted: "
                            "initialise it if nothing is in the fingers")
         self.position = Position(True, width_mm)
         self._holding = seen.going and seen.contact == reg.CONTACT_CLOSING
-        self._held_at_start = None
+        self._held_at_start = self._stopped_part_closed = None
         self._awaiting = None
         self.outcome = None
         return ACCEPTED
@@ -749,6 +779,8 @@ class HandeFingers:
         parts = [f"connected through {self.bus.where}" if self.connected else "not connected",
                  self.identity or "unidentified",
                  "no serial number or firmware version can be read over Modbus"]
+        if self._status is not None:
+            parts.append(f"position reading {self._status.position}/{reg.COUNTS}")
         if self._status is not None and self._status.fault:
             parts.append(reg.describe_fault(self._status.fault))
         if not self.position.known:
