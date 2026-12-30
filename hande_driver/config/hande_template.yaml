@@ -1,0 +1,39 @@
+# Robotiq Hand-E のドライバの設定のひな形。**このままでは起動しない**（host が空）。
+#
+# どれも既定値を持たない：書いていないパラメータがあれば起動を断る。FILL_IN は、目の前のグリッパで確かめた人が書く。
+# つなぎ方と、制御盤の側でする設定は README の「つなぎ方」。
+hande_driver:
+  ros__parameters:
+    # FILL_IN：腕の制御盤の IP アドレス（名前は受けない）。
+    host: ""
+    # UR（ToolComm Forwarder URCap）は 54321。Nova 2s（末端の透過転送）は 60000（外から届くかは未確認）。
+    port: 54321
+    # 工場設定（マニュアル §4.7.1）。
+    unit: 9
+    # 1回の要求の答えを待つ最長（ms）。LAN と制御盤の転送の遅れを含む。測っていない仮の値：~/state の timings の
+    # slowest を見て決める。
+    call_timeout_ms: 200.0
+    # 答えが欠けた後、次の要求まで待つ最長（ms）。call_timeout_ms の 2 倍以上。
+    max_late_reply_ms: 400.0
+    connect_timeout_ms: 3000.0
+    read_attempts: 2
+    # 標準の指の行程（マニュアル §5.2.1）。指先が違えば、幅はそれに合わせて測る。
+    stroke_mm: 50.0
+    closed_width_mm: 0.0
+    open_width_mm: 50.0
+    # FILL_IN：開ききったとき・閉じきったときの位置の読み。0・255 とは限らない（マニュアルの実例は、開き終えて 13）。
+    # 測り方は README の「両端を測る」。
+    open_position_count: -1
+    closed_position_count: -1
+    # 幅が同じとみなす許容（mm）。1 刻みは約 0.2 mm。
+    width_tolerance_mm: 1.0
+    # 仮の値：指令の受け取りから、終わりを信じるまで（ms）。
+    settle_ms: 100.0
+    stop_confirm_reads: 5
+    # FILL_IN：このドライバが受ける上限（機種は 20〜185 N、20〜150 mm/s）。ゴールはこれを超えられない。
+    force_ceiling_n: 0.0
+    speed_ceiling_mm_s: 0.0
+    # 見張りの周期（ms）。1 秒話さないとグリッパが通信断を言う。
+    poll_period_ms: 100.0
+    lock_dir: /run/lock
+    # unsecured_for_fake_only は書かない：この PC の中の偽物のためだけ（ループバックでなければ起動を断る）。

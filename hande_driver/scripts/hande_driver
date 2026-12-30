@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+"""Robotiq Hand-E のノード。相手はパラメータ host・port で明示する（既定値は無い）。"""
+import sys
+
+from hande_driver.node import main
+
+sys.exit(main(sys.argv))

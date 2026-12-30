@@ -1,0 +1,41 @@
+# 既定のチェック。ハードウェアも認証情報も要らない。
+#
+# ros:jazzy のコンテナで rosdep・colcon build・colcon test。テストは偽の Hand-E だけを相手にする：同じプロセスの偽物と、
+# 127.0.0.1 で Modbus RTU を話す偽物。偽物で通ることは、実機の確認にはならない。
+name: CI
+
+on:
+  pull_request:
+  # develop と main も：古い土台の上のマージを、入った後に確かめる（ブランチ保護を付けたら見直す）。
+  push:
+    branches: ["develop", "main", "release/**", "hotfix/**"]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: ros:jazzy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/robotiq-hande-ros2-driver
+      - name: rosdep
+        shell: bash
+        run: |
+          apt-get update
+          rosdep update --rosdistro jazzy
+          rosdep install --from-paths src --ignore-src --rosdistro jazzy -y
+      - name: build and test
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --event-handlers console_direct- --cmake-args -DBUILD_TESTING=ON
+          colcon test --event-handlers console_direct+ --return-code-on-test-failure
+          colcon test-result --verbose

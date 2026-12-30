@@ -1,0 +1,15 @@
+# グリッパ自身の初期化（rACT を 0 にしてから 1）。**指が端から端まで動き、持っている物は落ちる。**
+# Hand-E の初期化は1種類なので、quick と full は同じことをする。停止の負債があるとき・把持中は断る。
+# 自動では決して行わない（接続・指令・停止・終了の経路からは送らない）。
+string MODE_QUICK=quick
+string MODE_FULL=full
+string command_id
+string mode
+---
+bool accepted
+string refused_reason
+# 送ったかもしれない（応答が無かった）。true なら unknown。
+bool maybe_sent
+FingerOutcome outcome
+---
+FingerOutcome current
