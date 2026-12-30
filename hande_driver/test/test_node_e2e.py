@@ -115,6 +115,6 @@ def test_a_lost_line_is_unknown_and_not_healthy(world):
     fake.hang_up()
     time.sleep(0.5)
     state = call(node, GetFingerState, "get_state").state
-    assert state.state.kind == "unknown" and state.stop_owed and not state.healthy
+    assert state.state.kind == "unknown" and state.stop_owed and not state.healthy and not state.connected
     assert not call(node, StopFingers, "stop", why="test").confirmed
     assert not call(node, ReconcileFingers, "reconcile", width_mm=40.0).accepted

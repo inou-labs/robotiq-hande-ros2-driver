@@ -415,6 +415,23 @@ def test_a_grip_stopped_on_an_object_is_not_dropped_by_initialising():
     assert rig.fingers.initialise("quick") is ACCEPTED
 
 
+def test_closed_on_nothing_may_be_something_thin_so_it_is_opened_before_initialising():
+    rig = Rig().connect()
+    rig.fingers.grip(50, 100)
+    assert rig.run().kind == "closed_on_nothing"
+    assert "thin" in refused(rig.fingers.initialise("quick"))
+    rig.fingers.release(50, 100)
+    rig.run()
+    assert rig.fingers.initialise("quick") is ACCEPTED
+
+
+def test_the_configured_open_width_is_not_taken_for_fully_open():
+    config = replace(CONFIG, open_width_mm=30.0)
+    rig = Rig(config, position=config.count_at(30.0)).connect()
+    assert "reconcile" in refused(rig.fingers.initialise("quick"))
+    assert "reconcile" in refused(rig.fingers.release(50, 50))
+
+
 def test_a_power_loss_while_holding_needs_somebody_to_look_before_initialising():
     rig = Rig(object_at=120).connect()
     rig.fingers.grip(50, 50)

@@ -302,7 +302,8 @@ class HandeFingers:
         self.outcome = None
 
     def _wide_open(self, width_mm: float) -> bool:
-        return width_mm >= self.config.open_width_mm - self.config.width_tolerance_mm
+        """機械の端まで開いているか。設定の open_width_mm はそれより狭くてよく、その幅の物を持っていることがある。"""
+        return width_mm >= self.config.widest_mm - self.config.width_tolerance_mm
 
     def _maybe_holding(self, seen: Status) -> str | None:
         if seen.going and seen.contact in (reg.CONTACT_CLOSING, reg.CONTACT_OPENING):
@@ -566,6 +567,9 @@ class HandeFingers:
         self.command = None
         self.stop_owed = False
         self._holding = False
+        # 閉じきって「何も無い」と言っても、薄い物は挟んでいることがある（マニュアル §4.4.1）。
+        self._stopped_part_closed = (None if self._wide_open(width) else
+                                     "the fingers are not fully open and may be holding something thin")
         if seen.contact == reg.CONTACT_CLOSING:
             if command.kind == "closing" and not near(self.config.widest_mm):
                 self._holding = True
@@ -580,7 +584,6 @@ class HandeFingers:
         else:
             kind: Kind = ("closed_on_nothing" if near(self.config.closed_width_mm)
                           else "open" if near(self.config.open_width_mm) else "arrived")
-            self._stopped_part_closed = None
             self.outcome = GripState(kind, self.position)
             return
         self.outcome = GripState("stopped_part_way", self.position, why)
@@ -765,6 +768,10 @@ class HandeFingers:
         self.outcome = None
         return ACCEPTED
 
+    def on_line(self) -> bool:
+        """接続していて、回線が切れていないか。切れた後も停止の負債は残る。"""
+        return self.connected and self.bus.is_open()
+
     # ── 報告 ───────────────────────────────────────────────────────────────
 
     def initialisation_said(self) -> str:
@@ -776,7 +783,7 @@ class HandeFingers:
 
     def health(self) -> tuple[bool, str]:
         """観測はしない（呼ぶ側が直前に poll している）。"""
-        parts = [f"connected through {self.bus.where}" if self.connected else "not connected",
+        parts = [f"connected through {self.bus.where}" if self.on_line() else "not connected",
                  self.identity or "unidentified",
                  "no serial number or firmware version can be read over Modbus"]
         if self._status is not None:
@@ -785,7 +792,7 @@ class HandeFingers:
             parts.append(reg.describe_fault(self._status.fault))
         if not self.position.known:
             parts.append(f"fingers unknown: {self.position.because}")
-        return self.connected and self.position.known, "Robotiq Hand-E over Modbus RTU - " + "; ".join(parts)
+        return self.on_line() and self.position.known, "Robotiq Hand-E over Modbus RTU - " + "; ".join(parts)
 
     def timing_lines(self) -> list[str]:
         return self.bus.timing_lines()

@@ -268,7 +268,7 @@ class HandeDriverNode(Node):
         msg = FingerState()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = ""
-        msg.connected = fingers.connected
+        msg.connected = fingers.on_line()
         msg.identity = fingers.identity or ""
         msg.state = to_outcome(outcome)
         msg.stop_owed = fingers.stop_owed
