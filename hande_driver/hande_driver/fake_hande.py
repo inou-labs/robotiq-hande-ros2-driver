@@ -36,6 +36,9 @@ class FakeOptions:
     blocked_opening_at: int | None = None
     #: 指令の受け取りの後、前の状態を言い続ける時間。
     stale_ms: float = 0.0
+    #: 初期化が「終わった」と言った後も、指が開く端へ動き続ける時間（800 ms まで。inf なら止まらない）。
+    #: 実機で初期化の終わりの静止の確かめが通らなかったこと（2026-12-30）の、推定した原因の模型。
+    active_before_rest_ms: float = 0.0
     unit: int = 9
 
 
@@ -55,6 +58,7 @@ class FakeDevice:
         self.stuck_moving = False  # 停止を聞かない
         self.writes: list[tuple[int, tuple[int, ...]]] = []
         self._stepped = now_ms()
+        self._rests_at: float | None = None  # 「終わった」の後、指が止まる時刻
         self._heard_at: float | None = None  # 最後に要求を受けた時刻
         self._stale: tuple[float, Status] | None = None
 
@@ -64,6 +68,16 @@ class FakeDevice:
         if self.activating_until is not None:
             if now >= self.activating_until:
                 self.activating_until, self.stage, self.at = None, reg.ACTIVE, float(self.o.open_count)
+                if self.o.active_before_rest_ms:
+                    self._rests_at = now + self.o.active_before_rest_ms
+            if self._rests_at is None:
+                return
+        if self._rests_at is not None:
+            # 20 ms で 1 刻み。止まらない方は、端から 40 刻みの中を繰り返す
+            left = self._rests_at - now
+            self.at = self.o.open_count + (now / 20.0 % 40 if left == float("inf") else max(0.0, left) / 20.0)
+            if left <= 0.0:
+                self._rests_at = None
             return
         moving = (self.go and self.contact == reg.MOVING) or self.stuck_moving
         if not moving or self.stage != reg.ACTIVE:
@@ -113,6 +127,7 @@ class FakeDevice:
         act, go = bool(action & reg.ACTIVATE), bool(action & reg.GO_TO)
         if not act:
             self.act, self.go, self.stage, self.activating_until, self.fault = False, False, reg.RESET, None, 0
+            self._rests_at = None
         elif not self.act:
             self.act, self.go, self.stage = True, False, reg.ACTIVATING
             self.activating_until = self.now_ms() + ACTIVATION_MS
@@ -130,6 +145,7 @@ class FakeDevice:
     def power_cycle(self) -> None:
         self._step()
         self.act, self.go, self.stage, self.activating_until = False, False, reg.RESET, None
+        self._rests_at = None
 
     def lose_the_object(self) -> None:
         self._step()

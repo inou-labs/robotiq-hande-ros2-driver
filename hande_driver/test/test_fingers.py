@@ -86,6 +86,74 @@ def test_after_a_power_loss_the_gripper_may_still_say_activated():
     assert rig.run().kind == "idle"
 
 
+def test_the_initialisation_waits_for_the_fingers_to_rest_after_it_says_it_finished():
+    """実機では「終わった」の直後の静止の確かめが通らず、初期化できているのに unknown になった（動きは推定）。"""
+    rig = Rig(initialised=False, active_before_rest_ms=800.0).connect()
+    assert rig.fingers.initialise("quick") is ACCEPTED
+    assert rig.run().kind == "idle"
+    assert rig.device._rests_at is None
+    assert rig.fingers.position.width_mm == pytest.approx(50.0) and not rig.fingers.stop_owed
+    assert rig.fingers.release(50, 50) is ACCEPTED
+
+
+def test_an_initialisation_that_never_rests_is_unknown():
+    rig = Rig(initialised=False, active_before_rest_ms=float("inf")).connect()
+    assert rig.fingers.initialise("quick") is ACCEPTED
+    said = rig.run()
+    assert said.kind == "unknown" and rig.fingers.stop_owed
+    assert 30000 < rig.clock.now < 35000
+
+
+def test_another_request_as_the_initialisation_ends_is_not_success():
+    rig = Rig(initialised=False).connect()
+    rig.fingers.initialise("quick")
+    rig.clock.pause(700)
+    real = rig.clock.pause
+
+    def pause(ms):
+        real(ms)
+        if ms == 100.0:  # 静止を見る2回の読みの間
+            rig.device.echo = 7
+
+    rig.clock.pause = pause
+    assert rig.fingers.poll().kind == "unknown" and rig.fingers.stop_owed
+
+
+def test_another_request_between_two_looks_at_a_finishing_initialisation_is_not_success():
+    rig = Rig(initialised=False, active_before_rest_ms=800.0).connect()
+    rig.fingers.initialise("quick")
+    rig.clock.pause(700)
+    assert rig.fingers.poll().kind == "initialising"
+    rig.device.echo = 7
+    assert rig.fingers.poll().kind == "unknown" and rig.fingers.stop_owed
+
+
+@pytest.mark.parametrize("fault", [0x05, 0x07])
+def test_a_fault_that_asks_for_the_activation_as_it_ends_is_not_success(fault):
+    rig = Rig(initialised=False, active_before_rest_ms=800.0).connect()
+    rig.fingers.initialise("quick")
+    rig.clock.pause(700)
+    assert rig.fingers.poll().kind == "initialising"
+    rig.device.fault = fault
+    assert rig.fingers.poll().kind == "unknown" and rig.fingers.stop_owed
+
+
+def test_rest_seen_after_the_deadline_is_not_a_finished_initialisation():
+    rig = Rig(initialised=False).connect()
+    assert rig.fingers.initialise("quick") is ACCEPTED
+    rig.clock.now = rig.fingers.command.deadline_ms - 20
+    assert rig.fingers.poll().kind == "unknown" and rig.fingers.stop_owed
+
+
+def test_a_stop_after_the_gripper_says_it_finished_but_before_it_rests_resets_it():
+    rig = Rig(initialised=False, active_before_rest_ms=float("inf")).connect()
+    assert rig.fingers.initialise("quick") is ACCEPTED
+    rig.clock.pause(1500)
+    assert rig.fingers.poll().kind == "initialising"
+    assert rig.fingers.stop("why").kind == "uninitialised"
+    assert rig.writes[-1] == reg.CLEAR
+
+
 def test_a_part_closed_stopped_gripper_is_not_released_before_somebody_looks():
     rig = Rig(position=120).connect()
     assert "reconcile" in refused(rig.fingers.release(50, 50))

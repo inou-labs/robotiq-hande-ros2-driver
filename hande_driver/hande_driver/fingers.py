@@ -210,6 +210,8 @@ class HandeFingers:
         self._stopped_part_closed: str | None = None
         #: 初期化の合図（rACT 0→1）を送った。終わりかリセットを見るまで残る（unknown になっても）：停止は rACT = 0 で送る。
         self._activation_sent = False
+        #: 初期化が「終わった」と言った最初の読み。
+        self._finished_as: Status | None = None
         #: 停止を確かめた後も残っている故障（0 は無し）。初期化へ進めるように、同じ故障を二度は unknown にしない。
         self._known_fault = 0
         self._misses_trusted = 0
@@ -445,6 +447,7 @@ class HandeFingers:
             self._lose(why)
             return Refusal(why, maybe_sent=True)
         self._activation_sent = True
+        self._finished_as = None
         sent = self.bus.write(reg.OUTPUT, reg.ACTIVATION, self._send_gate())
         if sent.held_back:
             self._say_uninitialised()
@@ -608,9 +611,27 @@ class HandeFingers:
             return
         if seen.stage != reg.ACTIVE:
             return
-        rested = self._at_rest()
-        if isinstance(rested, str) or not rested.active or rested.going or rested.faulted:
-            self._lose("the gripper said it had finished initialising and was not seen at rest without a fault")
+        # 「終わった」と言った直後の静止の確かめが、実機で1回通らなかった（2026-12-30。指がまだ動いていたというのは推定）。
+        # 位置だけが変わっている間は、期限の中で次の観測を待つ。「終わった」と言った最初の読みから、位置のほかが
+        # 1つでも変われば（ほかからの指令・故障・リセット）、待たずに unknown。
+        if self._finished_as is None:
+            self._finished_as = seen
+        self.clock.pause(REST_MS)
+        rested = self._read_trusted()
+        if isinstance(rested, str):
+            self._lose(f"the gripper said it had finished initialising, and then: {rested}")
+            return
+        for reading in (seen, rested):
+            if (not reading.active or reading.going or reading.faulted
+                    or not reading.same_but_position(self._finished_as)):
+                self._lose("the gripper said it had finished initialising and then changed or was not ready: "
+                           f"first {self._finished_as}, then {reading}")
+                return
+        if self.clock.elapsed_ms() > command.deadline_ms:
+            self._lose("the gripper was not seen at rest within the initialisation's time "
+                       f"(position {seen.position} then {rested.position})")
+            return
+        if abs(seen.position - rested.position) > REST_COUNTS:
             return
         self.command = None
         self.stop_owed = False
