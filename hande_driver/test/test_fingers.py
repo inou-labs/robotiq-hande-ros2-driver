@@ -154,25 +154,27 @@ def test_a_stop_after_the_gripper_says_it_finished_but_before_it_rests_resets_it
     assert rig.writes[-1] == reg.CLEAR
 
 
-def test_a_part_closed_stopped_gripper_is_not_released_before_somebody_looks():
-    rig = Rig(position=120).connect()
-    assert "reconcile" in refused(rig.fingers.release(50, 50))
-    assert "drop" in refused(rig.fingers.initialise("quick"))
-    assert rig.fingers.reconcile(rig.fingers.position.width_mm, 0) is ACCEPTED
+@pytest.mark.parametrize("position", [120, 230])
+@pytest.mark.parametrize("command", [
+    lambda fingers: fingers.release(50, 50), lambda fingers: fingers.grip(50, 20),
+    lambda fingers: fingers.move_to(30.0, 50, 50), lambda fingers: fingers.initialise("quick")])
+def test_fingers_that_are_not_open_when_it_connects_take_commands_without_a_reconcile(position, command):
+    """物を落とさないように見るのは操作する人（2026-12-30、使う人の決定）。つなぐだけでは何も書かない。"""
+    rig = Rig(position=position).connect()
+    assert rig.writes == [] and rig.fingers.awaits_reconciliation() is None
+    assert command(rig.fingers) is ACCEPTED
+
+
+def test_a_gripper_that_says_it_holds_something_when_it_connects_is_released_before_initialising():
+    rig = Rig(object_at=120).connect()
+    rig.fingers.grip(50, 50)
+    assert rig.run().kind == "holding"
+    rig.fingers = HandeFingers(rig.bus, rig.clock, CONFIG)
+    rig.connect()
+    assert "Release it first" in refused(rig.fingers.initialise("quick"))
     assert rig.fingers.release(50, 50) is ACCEPTED
     assert rig.run().kind == "open"
-
-
-@pytest.mark.parametrize("position", [120, 230])
-def test_nothing_opens_fingers_that_may_hold_something_until_somebody_looks(position):
-    rig = Rig(position=position).connect()
-    assert "reconcile" in refused(rig.fingers.move_to(50.0, 50, 50))
-    assert rig.writes == []
-    assert "reconcile" in refused(rig.fingers.grip(50, 20))
-    rig.fingers.stop("why")
-    assert "reconcile" in refused(rig.fingers.move_to(50.0, 50, 50))
-    assert rig.fingers.reconcile(rig.fingers.position.width_mm, 0) is ACCEPTED
-    assert rig.fingers.move_to(50.0, 50, 50) is ACCEPTED
+    assert rig.fingers.initialise("quick") is ACCEPTED
 
 
 # ── 指令 ──
@@ -507,9 +509,10 @@ def test_closed_on_nothing_may_be_something_thin_so_it_is_opened_before_initiali
 
 def test_the_configured_open_width_is_not_taken_for_fully_open():
     config = replace(CONFIG, open_width_mm=30.0)
-    rig = Rig(config, position=config.count_at(30.0)).connect()
-    assert "reconcile" in refused(rig.fingers.initialise("quick"))
-    assert "reconcile" in refused(rig.fingers.release(50, 50))
+    rig = Rig(config).connect()
+    rig.fingers.release(50, 50)
+    assert rig.run().kind == "open"
+    assert "drop" in refused(rig.fingers.initialise("quick"))
 
 
 def test_a_power_loss_while_holding_needs_somebody_to_look_before_initialising():
@@ -575,6 +578,9 @@ def test_a_major_fault_is_cleared_only_by_initialising():
 
 def test_reconcile_checks_the_width_against_the_gripper():
     rig = Rig(position=120).connect()
+    rig.fingers._lose("why")
+    rig.fingers.stop("why")
+    assert "reconcile" in refused(rig.fingers.release(50, 50))
     assert "Look again" in refused(rig.fingers.reconcile(5.0, 0))
     assert rig.fingers.awaits_reconciliation()
 

@@ -62,7 +62,8 @@ ros2 launch hande_driver hande_driver.launch.py params_file:=/absolute/path/to/h
 - **受理は到着ではない。** 結果の `outcome` は、指令の後の読みで決める。
 - **自動で初期化しない。** 電源を入れた後は `uninitialised` で、`~/initialise` を呼ぶまで指令を断る。
 - 結果が分からなくなれば `unknown`。`~/stop` で止まったのを確かめ、人が指を見て `~/reconcile` するまで動かさない。
-  開ききっていない指で起動したときも、同じく `~/reconcile` が要る。
+  **開ききっていない指で起動しただけなら断らない。** 何か持っていれば、`~/release` や `~/initialise` で落ちる：動かす前に
+  指を見るのは、操作する人。グリッパが「物に当たって止まった」と言っているときの初期化だけは、離すまで断る。
 - 名前（`/hande_driver/...`）は変えられない。SROS2 の権限がこの名前を守っている。
 - `holding` の `force_n` は指令した力で、測った力ではない。
 
