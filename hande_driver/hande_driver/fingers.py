@@ -238,10 +238,11 @@ class HandeFingers:
         first = self._read()
         if isinstance(first, str) or self.bus.misses() == self._misses_trusted:
             return first
+        before = self.bus.misses()
         again = self._read()
         if isinstance(again, str):
             return again
-        if (first.activated, first.stage) != (again.activated, again.stage):
+        if self.bus.misses() != before or (first.activated, first.stage) != (again.activated, again.stage):
             return "after an answer went missing, two readings in a row do not agree on the initialisation"
         return again
 
@@ -296,10 +297,10 @@ class HandeFingers:
     def _maybe_holding(self, seen: Status) -> str | None:
         if seen.going and seen.contact in (reg.CONTACT_CLOSING, reg.CONTACT_OPENING):
             return "the gripper said its fingers were against something when this driver connected"
-        wide_open = self.config.width_at(seen.position) >= self.config.open_width_mm - self.config.width_tolerance_mm
-        if not seen.going and not wide_open:
-            return ("the gripper was stopped part way when this driver connected, and a stopped Hand-E cannot say "
-                    "whether it holds something")
+        # 開ききっていなければ、物を持っていないとは言えない：止めた指はそれを言えず、閉じきった指は薄い物を挟んでいる
+        # かもしれず、前のドライバの指令の終わりを誰も見ていないかもしれない（指令の記録はプロセスと一緒に消える）。
+        if self.config.width_at(seen.position) < self.config.open_width_mm - self.config.width_tolerance_mm:
+            return "the fingers were not fully open when this driver connected, and may be holding something"
         return None
 
     def _say_uninitialised(self) -> None:
@@ -364,6 +365,8 @@ class HandeFingers:
             self._lose(why)
             return Refusal(f"{why}; nothing was sent")
         assert isinstance(seen, Status)
+        if self._held_at_start and self.config.count_at(width_mm) < seen.position:
+            return Refusal(f"{self._held_at_start}. Look at the fingers and reconcile what you see before opening.")
         held_back = self.gate.before_motion() if self.gate is not None else None
         if held_back:
             return Refusal(f"{held_back}; nothing was sent")
@@ -389,7 +392,6 @@ class HandeFingers:
             force_n=reg.force_of(force), target_width_mm=width_mm, asked=asked)
         self._expected = (True, target)
         self._holding = False
-        self._held_at_start = None
         self.outcome = None
         return ACCEPTED
 
@@ -590,8 +592,8 @@ class HandeFingers:
         if seen.stage != reg.ACTIVE:
             return
         rested = self._at_rest()
-        if isinstance(rested, str) or not rested.active or rested.going:
-            self._lose("the gripper said it had finished initialising and was not seen at rest")
+        if isinstance(rested, str) or not rested.active or rested.going or rested.faulted:
+            self._lose("the gripper said it had finished initialising and was not seen at rest without a fault")
             return
         self.command = None
         self.stop_owed = False
@@ -640,7 +642,7 @@ class HandeFingers:
         if before.stage == reg.RESET and not initialising:
             sent = None
         else:
-            sent = self.bus.write(reg.OUTPUT, reg.CLEAR if initialising or before.stage != reg.ACTIVE else reg.STOP)
+            sent = self.bus.write(reg.OUTPUT, reg.STOP if before.active and not initialising else reg.CLEAR)
         if sent is not None and not sent.ok:
             return self._lose(f"a stop was sent and not acknowledged: {sent.reason}")
         self.clock.pause(self.config.settle_ms)
@@ -659,7 +661,6 @@ class HandeFingers:
         self.command = None
         self.stop_owed = False
         self._holding = False
-        self._held_at_start = None
         self._settle_as_read(rested)
         self._awaiting = awaiting
         self._known_fault = rested.fault if rested.faulted else 0
@@ -693,7 +694,7 @@ class HandeFingers:
             return (f"the fingers were unknown ({self._awaiting}); grip, release and move_to are refused until somebody "
                     "reconciles what they see (stop first if a stop is owed), or the gripper is initialised")
         if self._held_at_start is not None:
-            return f"{self._held_at_start}; release is refused until somebody reconciles what they see"
+            return f"{self._held_at_start}; opening is refused until somebody reconciles what they see"
         return None
 
     awaits_reconciliation = _awaits

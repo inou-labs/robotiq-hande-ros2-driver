@@ -151,7 +151,9 @@ class HandeDriverNode(Node):
         host = str(self._required("host"))
         try:
             # 名前は受けない：名前解決の先が変われば、別の腕のグリッパを動かす。
-            ipaddress.ip_address(host)
+            address = ipaddress.ip_address(host)
+            # 同じ相手の書き方の違いで、鎖錠が別々にならないように。
+            host = str(getattr(address, "ipv4_mapped", None) or address)
         except ValueError:
             raise ConfigError(
                 f"parameter 'host' must be the IP address of the arm's controller, not {host!r}: this driver "
@@ -167,6 +169,9 @@ class HandeDriverNode(Node):
             connect_timeout_ms=float(self._required("connect_timeout_ms")),
             lock_dir=str(self.get_parameter("lock_dir").value),
         )
+        if link.lock_dir != "/run/lock" and self.get_parameter("unsecured_for_fake_only").value is not True:
+            raise ConfigError("lock_dir may differ from /run/lock only with the fake: two drivers with different "
+                              "lock directories would not see each other")
         fingers = FingerConfig(
             unit=link.unit,
             open_width_mm=float(self._required("open_width_mm")),
@@ -476,8 +481,11 @@ class HandeDriverNode(Node):
                 # ROS のコンテキストが終わった（SIGTERM・SIGINT）：コールバックが再開しても動かさない。
                 self._closing.set()
                 self._reserved_void = "the driver is shutting down"
-            elif goal_handle.is_cancel_requested:
+            elif goal_handle.is_cancel_requested or bytes(goal_handle.goal_id.uuid) in self._cancels_accepted:
                 self._reserved_void = "cancelled before it started"
+            elif self._stopping:
+                # 1つ目の書き込み（初期化のリセット）の後に来た停止：バスの鍵を待っている間に、次を送らない。
+                self._reserved_void = "a stop is waiting"
         return self._reserved_void
 
     def _send_motion(self, goal_handle: Any, write_first: Callable[[], int]) -> tuple[str | None, int]:

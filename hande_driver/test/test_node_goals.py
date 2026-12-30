@@ -218,6 +218,37 @@ def test_initialise_goal(rig):
     assert handle.ended == "succeeded" and result.outcome.kind == "idle" and result.outcome.width_known
 
 
+@pytest.mark.parametrize("what", ["stop", "cancel"])
+def test_an_interruption_between_the_reset_and_the_activation_moves_nothing(rig, what):
+    n, device, _ = rig
+    handle = accept(n, InitialiseGripper.Goal(command_id="i", mode="quick"))
+    real = device.write
+
+    def write(address, values):
+        answer = real(address, values)
+        if values == reg.CLEAR:
+            if what == "stop":
+                n._stopping += 1  # 停止が入口を通り、バスの鍵を待っている
+            else:
+                assert n._on_cancel(handle) == CancelResponse.ACCEPT  # ROS はまだ CANCELING にしていない
+        return answer
+
+    device.write = write
+    result = execute(n, handle, InitialiseGripper, lambda f, g: f.initialise(g.mode))
+    assert not result.accepted and handle.ended == "aborted"
+    assert device.writes == [(reg.OUTPUT, reg.CLEAR)] and device.stage == reg.RESET
+    if what == "stop":
+        n._stopping -= 1
+
+
+def test_the_address_is_canonical_and_the_lock_directory_is_fixed(ros, monkeypatch):
+    n = build(host="::ffff:127.0.0.1")
+    assert n.config[0].host == "127.0.0.1"
+    n.destroy_node()
+    with pytest.raises(ConfigError, match="lock_dir"):
+        build(unsecured_for_fake_only=False, lock_dir="/tmp/elsewhere")
+
+
 def test_no_goal_is_accepted_during_a_stop(rig):
     n, *_ = rig
     n._stopping = 1

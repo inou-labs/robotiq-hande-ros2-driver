@@ -35,5 +35,4 @@ hande_driver:
     speed_ceiling_mm_s: 0.0
     # 見張りの周期（ms）。1 秒話さないとグリッパが通信断を言う。
     poll_period_ms: 100.0
-    lock_dir: /run/lock
     # unsecured_for_fake_only は書かない：この PC の中の偽物のためだけ（ループバックでなければ起動を断る）。

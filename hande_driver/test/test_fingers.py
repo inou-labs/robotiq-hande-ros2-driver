@@ -83,6 +83,19 @@ def test_a_part_closed_stopped_gripper_is_not_released_before_somebody_looks():
     assert rig.run().kind == "open"
 
 
+@pytest.mark.parametrize("position", [120, 230])
+def test_nothing_opens_fingers_that_may_hold_something_until_somebody_looks(position):
+    rig = Rig(position=position).connect()
+    assert "reconcile" in refused(rig.fingers.move_to(50.0, 50, 50))
+    assert rig.writes == []
+    # 閉じても、止めても、確かめたことにはならない。
+    assert rig.fingers.grip(50, 20) is ACCEPTED
+    rig.fingers.stop("why")
+    assert "reconcile" in refused(rig.fingers.move_to(50.0, 50, 50))
+    assert rig.fingers.reconcile(rig.fingers.position.width_mm, 0) is ACCEPTED
+    assert rig.fingers.move_to(50.0, 50, 50) is ACCEPTED
+
+
 # ── 指令 ──
 
 def test_grip_holds_and_says_the_commanded_force():
@@ -301,6 +314,37 @@ def test_initialise_resets_then_activates():
     assert rig.run().kind == "idle" and rig.fingers.position.known
     assert rig.writes == [reg.CLEAR, reg.ACTIVATION]
     assert rig.fingers.grip(50, 50) is ACCEPTED
+
+
+def test_a_fault_as_the_initialisation_ends_is_not_success():
+    rig = Rig(initialised=False).connect()
+    rig.fingers.initialise("quick")
+    rig.clock.pause(700)
+    real, pauses = rig.clock.pause, []
+
+    def pause(ms):
+        real(ms)
+        if ms == 100.0:  # 静止を見る2回の読みの間
+            pauses.append(ms)
+            rig.device.fault = 0x0E
+
+    rig.clock.pause = pause
+    assert rig.fingers.poll().kind == "unknown" and rig.fingers.stop_owed and pauses
+
+
+def test_a_stop_does_not_trust_a_stage_read_across_a_missed_answer():
+    rig = Rig().connect()
+    rig.fingers.grip(50, 20)
+    rig.bus._misses += 1
+    real = rig.device.read
+
+    def read(address, count):
+        rig.bus._misses += 1  # 読むたびに答えが欠け、訊き直しで返る
+        return real(address, count)
+
+    rig.device.read = read
+    sent = len(rig.writes)
+    assert rig.fingers.stop("why").kind == "unknown" and len(rig.writes) == sent
 
 
 def test_initialise_is_refused_over_a_held_object():
