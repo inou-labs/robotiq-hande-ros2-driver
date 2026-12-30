@@ -339,8 +339,13 @@ class HandeDriverNode(Node):
                 self._stopping -= 1
         response.confirmed = outcome.kind != "unknown"
         response.outcome = to_outcome(outcome)
-        log = self.get_logger().info if response.confirmed else self.get_logger().error
-        log(f"stop ended: {outcome.kind}" + (f" ({outcome.why})" if outcome.why else ""))
+        said = f"stop ended: {outcome.kind}" + (f" ({outcome.why})" if outcome.why else "")
+        # 1つの行から重さを変えて呼ばない：rclpy は呼んだ行ごとに重さを覚え、変わると ValueError を投げる
+        # （このサービスの答えが返らず、ノードが落ちる）。
+        if response.confirmed:
+            self.get_logger().info(said)
+        else:
+            self.get_logger().error(said)
         return response
 
     def _reconcile(self, request: ReconcileFingers.Request, response: ReconcileFingers.Response):
