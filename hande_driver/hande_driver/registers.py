@@ -70,8 +70,12 @@ class Status:
         return self.fault not in BENIGN_FAULTS
 
     def same_but_position(self, other: "Status") -> bool:
-        return (self.activated, self.going, self.stage, self.contact, self.fault, self.echo) == (
-            other.activated, other.going, other.stage, other.contact, other.fault, other.echo)
+        """通信断（9）の有無は違いに数えない：1 秒以上誰も話していなかった後の最初の読みにだけ立ち、次の読みで消える
+        （実機、2026-12-30）。グリッパの動きではない。"""
+        quiet = (0x00, 0x09)
+        same_fault = self.fault == other.fault or (self.fault in quiet and other.fault in quiet)
+        return same_fault and (self.activated, self.going, self.stage, self.contact, self.echo) == (
+            other.activated, other.going, other.stage, other.contact, other.echo)
 
 
 def parse_status(words: Sequence[int]) -> Status:
