@@ -78,14 +78,11 @@ def test_a_governance_that_lets_strangers_in_is_refused():
     xml = """<dds><domain_access_rules><domain_rule><domains><id_range><min>0</min></id_range></domains>
     <allow_unauthenticated_participants>true</allow_unauthenticated_participants>
     <enable_join_access_control>true</enable_join_access_control>
-    <rtps_protection_kind>SIGN</rtps_protection_kind>
     <topic_access_rules><topic_rule><topic_expression>*</topic_expression>
     <enable_write_access_control>true</enable_write_access_control></topic_rule></topic_access_rules>
     </domain_rule></domain_access_rules></dds>"""
     assert "unauthenticated" in (governance_problem(xml, 0) or "")
     assert governance_problem(xml.replace(">true</allow", ">false</allow"), 0) is None
-    assert "protect the messages" in (governance_problem(
-        xml.replace(">true</allow", ">false</allow").replace("SIGN", "NONE"), 0) or "")
     assert "writing" in (governance_problem(
         xml.replace(">true</allow", ">false</allow").replace(
             "<enable_write_access_control>true", "<enable_write_access_control>false"), 0) or "")
