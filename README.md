@@ -6,7 +6,8 @@ RS485（TCP の上の Modbus RTU）で指令する。PC とグリッパの間に
 A ROS 2 (Jazzy) driver for the Robotiq Hand-E wired to the robot's **flange connector**; it speaks Modbus RTU through the
 arm controller's RS485-over-TCP forwarding. Not affiliated with Robotiq.
 
-> **実機のグリッパでは一度も動かしていない。** テストは偽の Hand-E（マニュアルの文から作ったもの）だけが相手。
+> **実機では、Nova 2s で状態の読みと初期化を1回ずつ試しただけ（2026-12-30）。掴む・離す・停止は試していない。** 自動の
+> テストは偽の Hand-E（マニュアルの文から作ったもの）だけが相手。
 > 最初に動かすときは、低い力と速さで、停止を手元に置いた人が立ち会うこと。非常停止・安全回路の代わりにはならない。
 
 | パッケージ | 中身 |
@@ -21,7 +22,7 @@ arm controller's RS485-over-TCP forwarding. Not affiliated with Robotiq.
 | 腕 | `host` / `port` | 制御盤の側ですること（人がする） | 確かめたか |
 |---|---|---|---|
 | UR e-Series（UR5e） | 腕の IP / `54321` | **ToolComm Forwarder URCap** を入れる。Installation の Tool I/O で制御を User、Tool Output Voltage 24 V、通信を 115200・パリティなし・ストップ 1・RX idle 1.5・TX idle 3.5 | 実機未確認 |
-| Dobot Nova 2s | 腕の IP / `60000`（末端の透過転送） | 末端の電源を入れ、末端の RS485 を 115200・N・1 にする | **制御盤の外の PC から 60000 に届くかも未確認** |
+| Dobot Nova 2s | 腕の IP / `60000`（末端の透過転送） | 末端の電源を入れ、末端の RS485 を 115200・N・1 にする | 外の PC から 60000 に届き、状態を読めた（2026-12-30）。**Dobot+ の Robotiq のプラグインは外す**（約 1 秒ごとに同じ線で問い合わせ、答えが混ざる） |
 
 - UR では **Robotiq の URCap と同時に使えない**（同じ RS485 を取り合う）。Robotiq の URCap を外す。
 - ドライバは電源も通信の設定も変えない。答えが無ければ、つながらないと言って終わる。
