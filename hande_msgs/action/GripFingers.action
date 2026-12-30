@@ -1,0 +1,13 @@
+# 閉じる。force_n・speed_mm_s は上限で、ドライバは 1/255 刻みに切り捨て、増やさない。
+# 機種の最小（20 N・20 mm/s）より小さい値、ドライバの上限（force_ceiling_n・speed_ceiling_mm_s）を超える値は断る。
+# command_id は呼ぶ側の指令の名前。同じ名前は二度と送らない（duplicate として断る）。
+string command_id
+float64 force_n
+float64 speed_mm_s
+---
+# 送ったか。受理は到着ではない：終わりは outcome で、指令より新しい読みで決める。
+bool accepted
+string refused_reason
+FingerOutcome outcome
+---
+FingerOutcome current

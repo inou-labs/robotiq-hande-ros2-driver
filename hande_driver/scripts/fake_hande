@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+"""偽の Hand-E を 127.0.0.1 で走らせ、host:port を1行出す。実機ではない。"""
+import sys
+
+from hande_driver.fake_hande import main
+
+sys.exit(main())

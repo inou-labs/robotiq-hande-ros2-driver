@@ -1,0 +1,11 @@
+# 指定の幅へ動かす（閉じる向きでも開く向きでも）。幅は closed_width_mm〜open_width_mm だけ（丸めずに断る）。
+string command_id
+float64 width_mm
+float64 force_n
+float64 speed_mm_s
+---
+bool accepted
+string refused_reason
+FingerOutcome outcome
+---
+FingerOutcome current

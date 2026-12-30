@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>hande_driver</name>
+  <version>0.1.0</version>
+  <description>
+    Robotiq Hand-E の ROS 2 ドライバ（rclpy のノード）。腕の制御盤が流すフランジの RS485（TCP の上の Modbus RTU）を
+    1人で持ち、初期化・掴む・離す・幅へ・停止（確かめる）・状態をサービスとアクションで出す。
+  </description>
+  <maintainer email="dev@inou-labs.invalid">inou-labs</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>hande_msgs</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <!-- 起動時に鍵束の署名を確かめる（security.py） -->
+  <exec_depend>openssl</exec_depend>
+
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>hande_msgs</test_depend>
+  <test_depend>rclpy</test_depend>
+  <test_depend>sros2</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

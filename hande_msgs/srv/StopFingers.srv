@@ -1,0 +1,7 @@
+# 指を止める。rGTO を 0 にし（初期化の途中なら rACT を 0 にし）、静止を実時間で見て確かめる。
+# 走っている指令（アクション）があれば、それも止まったとして終わる。
+string why
+---
+# 止まったのを見たときだけ true。false なら outcome は unknown で、停止の負債が残る。
+bool confirmed
+FingerOutcome outcome
