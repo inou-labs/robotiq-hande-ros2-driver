@@ -202,7 +202,7 @@ class HandeFingers:
         self._expected: tuple[bool, int] = (False, 0)
         #: unknown になった理由。照合か初期化まで残る。
         self._awaiting: str | None = None
-        #: 物を持っていないと言えない理由（起動したとき開ききっていなかった・unknown になった）。人が見るか、開ききって
+        #: 物を持っていないと言えない理由（unknown になった）。人が見るか、開ききって
         #: 止まっているのを見るまで残り、動かす指令も初期化も断る。
         self._held_at_start: str | None = None
         self._holding = False
@@ -294,7 +294,8 @@ class HandeFingers:
             self._lose("when this driver connected, the gripper said its fingers were moving")
         else:
             self._settle_as_read(seen)
-            self._held_at_start = self._maybe_holding(seen)
+            # 開ききっていなくても断らない（2026-12-30、使う人の決定）：物を落とさないように見るのは操作する人。
+            # グリッパ自身が「閉じる途中で物に当たった」と言うときだけ、初期化を断る（_holding。離せば進める）。
             self._holding = seen.going and seen.contact == reg.CONTACT_CLOSING
         return ACCEPTED
 
@@ -306,15 +307,6 @@ class HandeFingers:
     def _wide_open(self, width_mm: float) -> bool:
         """機械の端まで開いているか。設定の open_width_mm はそれより狭くてよく、その幅の物を持っていることがある。"""
         return width_mm >= self.config.widest_mm - self.config.width_tolerance_mm
-
-    def _maybe_holding(self, seen: Status) -> str | None:
-        if seen.going and seen.contact in (reg.CONTACT_CLOSING, reg.CONTACT_OPENING):
-            return "the gripper said its fingers were against something when this driver connected"
-        # 開ききっていなければ、物を持っていないとは言えない：止めた指はそれを言えず、閉じきった指は薄い物を挟んでいる
-        # かもしれず、前のドライバの指令の終わりを誰も見ていないかもしれない（指令の記録はプロセスと一緒に消える）。
-        if not self._wide_open(self.config.width_at(seen.position)):
-            return "the fingers were not fully open when this driver connected, and may be holding something"
-        return None
 
     def _say_uninitialised(self) -> None:
         self.command = None

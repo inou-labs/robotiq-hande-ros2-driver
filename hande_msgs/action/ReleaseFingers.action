@@ -1,4 +1,4 @@
-# 開の幅（ドライバの open_width_mm）へ開く。接続したときに把持中だったかもしれない指は、reconcile まで断る。
+# 開の幅（ドライバの open_width_mm）へ開く。持っている物は落ちる。unknown の後は、reconcile まで断る。
 string command_id
 float64 force_n
 float64 speed_mm_s
