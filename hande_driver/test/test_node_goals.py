@@ -54,9 +54,9 @@ def ros():
     rclpy.shutdown()
 
 
-def build(**extra):
+def build(argv=None, **extra):
     params = {**PARAMS, "host": "127.0.0.1", "port": 1, "poll_period_ms": 1.0, **extra}
-    return HandeDriverNode(argv=[], parameter_overrides=[Parameter(k, value=v) for k, v in params.items()])
+    return HandeDriverNode(argv=[], cli_args=argv, parameter_overrides=[Parameter(k, value=v) for k, v in params.items()])
 
 
 @pytest.fixture
@@ -263,6 +263,13 @@ def test_it_refuses_to_start(ros, monkeypatch, change, word):
     monkeypatch.delenv("ROS_SECURITY_ENABLE", raising=False)
     with pytest.raises(ConfigError, match=word):
         build(**change)
+
+
+@pytest.mark.parametrize("rule", ["__ns:=/other", "__node:=other", "~/grip/_action/send_goal:=/elsewhere",
+                                  "~/stop:=/elsewhere", "/hande_driver/state:=/elsewhere"])
+def test_the_names_are_fixed(ros, rule):
+    with pytest.raises(ConfigError, match="names are fixed"):
+        build(["--ros-args", "-r", rule])
 
 
 def test_every_parameter_is_read_only(rig):

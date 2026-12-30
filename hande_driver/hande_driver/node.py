@@ -46,6 +46,10 @@ from .tcp_link import LinkOptions, TcpHandeBus
 #: 動いている指令の kind。これ以外なら終わり。
 IN_FLIGHT = frozenset({"closing", "opening", "initialising"})
 
+#: コールバックのスレッドの数。CPU の数に任せない：アクション1つ・見張り・状態の問い合わせ・照合が埋まっていても、
+#: 停止と取り消しに空きが残る。
+WORKERS = 8
+
 REQUIRED: dict[str, Parameter.Type] = {
     "host": Parameter.Type.STRING,
     "port": Parameter.Type.INTEGER,
@@ -92,6 +96,7 @@ class HandeDriverNode(Node):
         self.declare_parameter("poll_period_ms", 100.0, fixed)
         self.declare_parameter("lock_dir", "/run/lock", fixed)
         self.declare_parameter("unsecured_for_fake_only", False, fixed)
+        self._refuse_other_names()
         self.lock = threading.Lock()
         self.fingers: HandeFingers | None = None
         self.config = self._read_config()
@@ -146,6 +151,22 @@ class HandeDriverNode(Node):
         problem = security_problem(os.environ, argv)
         if problem:
             raise ConfigError(f"not starting without SROS2 enforced: {problem}")
+
+    def _refuse_other_names(self) -> None:
+        """名前空間やリマップで別の名前に出さない：監督ノードだけに開く SROS2 の権限は、この名前を守っている。"""
+        names = {"node": (self.get_fully_qualified_name(), "/hande_driver")}
+        for name in ("initialise", "grip", "release", "move_to"):
+            for part in ("send_goal", "cancel_goal", "get_result"):
+                full = f"{name}/_action/{part}"
+                names[full] = (self.resolve_service_name(f"~/{full}"), f"/hande_driver/{full}")
+            names[name] = (self.resolve_topic_name(f"~/{name}"), f"/hande_driver/{name}")
+        for name in ("stop", "get_state", "reconcile"):
+            names[name] = (self.resolve_service_name(f"~/{name}"), f"/hande_driver/{name}")
+        names["state"] = (self.resolve_topic_name("~/state"), "/hande_driver/state")
+        for name, (resolved, expected) in names.items():
+            if resolved != expected:
+                raise ConfigError(f"{name} would be {resolved}, not {expected}: the names are fixed, because the SROS2 "
+                                  "permissions protect them by name")
 
     def _read_config(self) -> tuple[LinkOptions, FingerConfig]:
         host = str(self._required("host"))
@@ -756,7 +777,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise
             print("hande_driver: asked to stop while starting", file=sys.stderr)
             return code
-        executor = MultiThreadedExecutor(context=node.context)
+        executor = MultiThreadedExecutor(num_threads=WORKERS, context=node.context)
         executor.add_node(node)
         try:
             executor.spin()

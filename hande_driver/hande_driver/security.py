@@ -43,7 +43,7 @@ def _covers(rule: ElementTree.Element, domain_id: int) -> bool:
 
 def governance_problem(governance_xml: str, domain_id: int = 0) -> str | None:
     """domain_id の最初の domain_rule が、鍵の無い参加者を入れず、参加とすべてのトピックの書き込みに
-    アクセス制御をかけているか（keystore.py と同じ）。かけていなければ理由。"""
+    アクセス制御をかけ、メッセージを署名か暗号化しているか。かけていなければ理由。"""
     try:
         root = ElementTree.fromstring(governance_xml[governance_xml.index("<"):])
     except (ValueError, ElementTree.ParseError):
@@ -55,6 +55,8 @@ def governance_problem(governance_xml: str, domain_id: int = 0) -> str | None:
         return "the governance lets unauthenticated participants in"
     if (rule.findtext("enable_join_access_control") or "").strip().lower() != "true":
         return "the governance does not control joining"
+    if (rule.findtext("rtps_protection_kind") or "").strip().upper() in ("", "NONE"):
+        return "the governance does not protect the messages (rtps_protection_kind)"
     topic_rules = rule.findall("topic_access_rules/topic_rule")
     if not topic_rules:
         return "the governance has no topic rules"

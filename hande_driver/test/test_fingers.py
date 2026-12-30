@@ -88,8 +88,7 @@ def test_nothing_opens_fingers_that_may_hold_something_until_somebody_looks(posi
     rig = Rig(position=position).connect()
     assert "reconcile" in refused(rig.fingers.move_to(50.0, 50, 50))
     assert rig.writes == []
-    # 閉じても、止めても、確かめたことにはならない。
-    assert rig.fingers.grip(50, 20) is ACCEPTED
+    assert "reconcile" in refused(rig.fingers.grip(50, 20))
     rig.fingers.stop("why")
     assert "reconcile" in refused(rig.fingers.move_to(50.0, 50, 50))
     assert rig.fingers.reconcile(rig.fingers.position.width_mm, 0) is ACCEPTED
@@ -245,6 +244,22 @@ def test_a_communication_timeout_flag_is_not_a_fault():
     assert rig.fingers.grip(50, 50) is ACCEPTED
 
 
+@pytest.mark.parametrize("lose", [
+    lambda rig: setattr(rig.bus, "lost_reads", 1), lambda rig: setattr(rig.device, "fault", 0x0E)])
+def test_a_held_object_is_not_dropped_by_initialising_after_a_loss(lose):
+    rig = Rig(object_at=120).connect()
+    rig.fingers.grip(50, 50)
+    assert rig.run().kind == "holding"
+    lose(rig)
+    assert rig.fingers.poll().kind == "unknown"
+    assert rig.fingers.stop("why").kind == "stopped_part_way"
+    sent = len(rig.writes)
+    assert "drop" in refused(rig.fingers.initialise("quick")) and len(rig.writes) == sent
+    # 人が見た後は進める。
+    rig.fingers.reconcile(rig.fingers.position.width_mm, 0)
+    assert rig.fingers.initialise("quick") is ACCEPTED
+
+
 # ── 停止 ──
 
 def test_a_stop_mid_close_clears_go_to_and_is_seen():
@@ -361,6 +376,14 @@ def test_a_stop_while_initialising_clears_the_activation():
     rig.clock.pause(200)
     assert rig.fingers.stop("why").kind == "uninitialised"
     assert rig.writes[-1] == reg.CLEAR
+
+
+def test_a_stop_right_after_the_activation_is_sent_even_if_the_status_is_still_reset():
+    rig = Rig(initialised=False).connect()
+    rig.fingers.initialise("quick")
+    rig.device._stale = (rig.clock.now + 50, replace(rig.device.status(), activated=False, stage=reg.RESET))
+    assert rig.fingers.stop("why").kind == "uninitialised"
+    assert rig.writes[-1] == reg.CLEAR and rig.device.stage == reg.RESET
 
 
 def test_a_major_fault_is_cleared_only_by_initialising():
